@@ -71,6 +71,10 @@ access to the old repo is invited to the project repo. The old repos stay until 
   created a private repo with `POST /user/repos` (201, made under the owner account) and deleted it (204); a
   read with Chris's token then found it gone (404). So no organization or extra token is needed. Adding a
   collaborator by the installation token wasn't tried (it would send a real invitation).
+- **Built (2026-12-14, not deployed):** the Worker's `POST /projects` (`signoff-auth` README). Who may create:
+  anyone live on Signoff EE's or Loom's roster, any role (clients too, as the suite treats them like
+  contractors), or the owner; a stranger who signs in can't. At most 10 projects per non-FTE. The caller and the
+  FTEs are invited; a project whose caller can't be invited is deleted again.
 - Who can add people to a project: anyone on it, or only FTEs and its creator.
 - Who can delete or rename a project.
 - Whether PL's People & access should show Loom projects as rows.
