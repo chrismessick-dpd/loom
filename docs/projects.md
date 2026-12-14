@@ -84,9 +84,16 @@ access to the old repo is invited to the project repo. The old repos stay until 
 - **Finding projects.** Each sync lists the repos the sign-in can open once (`listRepos`). It reads each
   `loom-project-*` repo's `project.json` once and keeps it (`readProjects`; `loom.v1.projects` and
   `projectMeta`).
+- **Where a harness is now** comes from the repos, not this browser's memory. Each project repo's `projects/` is
+  listed at every sync; in two of them, the newer copy counts. So a browser that missed a move follows it,
+  and never writes its copy back to where it was.
 - **Where a harness belongs** (`store.js` `targetOf`):
-  - Project names a project this sign-in can open, matched by name without case or by slug (`projectNamed`):
-    the harness goes there if it is in `loom_data`, in another project, or not synced anywhere yet.
+  - Project names a project this sign-in can open, matched by name without case or by slug (`projectNamed`).
+  - It moves there only on purpose: when it isn't synced anywhere yet, or when its Project was set
+    (`projectAt`, stamped by the field and by New project) after the project existed, with five minutes'
+    slack for clocks. It may come from `loom_data` or another project.
+  - A Project that named the client before someone made a project of that name moves nothing. So a project
+    named after another client's can't pull that client's harnesses into a repo an outsider can read.
   - In a shared `review-loom-*` repo: it stays there. Folding those in is the data step below.
   - Project names no project, or is cleared: it stays where it is.
   - For a contractor, a harness with nowhere to go stays in the browser, and the sync says so.
@@ -98,8 +105,11 @@ access to the old repo is invited to the project repo. The old repos stay until 
      move out of it.
 - **When a move doesn't finish:**
   - If the project can't be written, nothing is deleted and the next sync tries again.
-  - If the delete fails, `loom_data` removes the old file as a stray at a later sync.
-  - An old copy left in another project is never read, so it can't win.
+  - The moved copy records `movedFrom: { repo, stamp }`. A `loom_data` copy left behind is read, never written,
+    then removed. If its stamp is the moved version's or the project's, it is simply removed. Any other stamp
+    means a browser that missed the move wrote it, so it is first kept as a "(conflict copy)", which goes into
+    the project at the next sync.
+  - An old copy left in another project is never read, so it can't win. It stays there.
 - **A contractor with nothing shared and no project** syncs nothing. That is no longer an error, so New project
   stays in reach.
 - **The page:**
@@ -111,9 +121,17 @@ access to the old repo is invited to the project repo. The old repos stay until 
   - The Worker refuses a name already taken (409) and someone on no roster (403), each with its reason. A name
     that is already a project just files the harness there.
   - Only the hosted page creates projects. localhost has the dev Worker, which has no `/projects`.
-- **Tests** (`tests/test.html`, 133): the move and its read-back, a failed project write keeping the
-  `loom_data` copy, a stale `loom_data` copy removed and never read, a contractor's harness going into a
-  project and then to another, a shared harness staying, and New project against a fake Worker.
+- **Tests** (`tests/test.html`, 135):
+  - the move and its read-back;
+  - a failed project write keeping the `loom_data` copy;
+  - left-behind copies, removed or kept as a conflict copy;
+  - a name matching alone moving nothing;
+  - a second browser that missed the move;
+  - a contractor's harness going into a project and then to another;
+  - a shared harness staying;
+  - New project against a fake Worker.
+- **Signoff PL** still reads harnesses only from `loom_data`, so a moved harness's PL Part loses its link until
+  PL learns the `loom-project-` prefix. No harness should move for real before then.
 - **Not yet:**
   - systems and formboards in projects (still `loom_data`, FTE only);
   - the people panel;

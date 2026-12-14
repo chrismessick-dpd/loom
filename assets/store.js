@@ -400,7 +400,7 @@
     };
     const made = await post('/projects', { access_token: tok, name });
     const p = made.project || {};
-    const project = { name: String(p.name || name), slug: String(p.slug || projectSlug(name)), repo: String(p.repo || '') };
+    const project = { name: String(p.name || name), slug: String(p.slug || projectSlug(name)), repo: String(p.repo || ''), createdAt: String(p.createdAt || new Date().toISOString()) };
     // The owner gets no invitation; anyone else accepts theirs now, so the project syncs at once.
     let accepted = false;
     try {
@@ -411,7 +411,7 @@
     const list = read('projects', []).filter(x => x.repo.toLowerCase() !== project.repo.toLowerCase()).concat([project]);
     write('projects', list.sort((a, b) => a.name.localeCompare(b.name)));
     const meta = read('projectMeta', {}); meta[project.repo] = { name: project.name, slug: project.slug, createdBy: String(p.createdBy || ''), createdAt: String(p.createdAt || '') }; write('projectMeta', meta);
-    return { project, accepted, invited: made.invited || [], notInvited: made.notInvited || [] };
+    return { project, accepted, login: String(made.login || ''), invited: made.invited || [], notInvited: made.notInvited || [] };
   }
 
   // ── Sync ──
@@ -480,10 +480,32 @@
     const homes = read('homes', {}), caches = read('caches', {}), prevHomes = Object.assign({}, homes);
     trustCache(caches, read('stamps', null), local, 'harness', id => 'projects/' + id + '.json', true);
     const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-    const curOf = id => SGM().sharedRepo(roster, id) || prevHomes[id] || '';
+    // Which project holds each harness, from the repos themselves, not from what this browser last saw: a
+    // tab that didn't see a move must follow it, never write its copy back to where it was. In two projects
+    // (a move whose delete failed), the newer copy is the one.
+    const held = {}, inProject = {};
+    for (const p of projects) {
+      try {
+        (await mk(p.repo).listTree('projects/')).forEach(e => { const m = /^projects\/([^/]+)\.json$/.exec(e.path); if (m) (held[m[1]] = held[m[1]] || []).push({ full: p.repo, sha: e.sha }); });
+      } catch (e) { /* not readable now: its harnesses keep the home this browser knows */ }
+    }
+    for (const id of Object.keys(held)) {
+      if (held[id].length === 1) { inProject[id] = held[id][0].full; continue; }
+      let best = null;
+      for (const x of held[id]) {
+        try { const d = JSON.parse(await mk(x.full).blob(x.sha)), u = Number(d && d.harness && d.harness.updated) || 0; if (!best || u > best.u) best = { full: x.full, u }; } catch (e) { /* unreadable: not this one */ }
+      }
+      if (best) inProject[id] = best.full;
+    }
+    const curOf = id => SGM().sharedRepo(roster, id) || inProject[id] || prevHomes[id] || '';
+    // A harness moves into a project only on purpose (Chris, 2026-11-07: adding to a project is deliberate):
+    // never synced anywhere yet, or its Project set (projectAt, app.js setField) once the project existed.
+    // A Project naming a client long before someone made a project of that name moves nothing.
+    // (Five minutes' slack for a browser clock behind the Worker's.)
+    const onPurpose = (h, p) => !!h.projectAt && (!p.createdAt || Date.parse(h.projectAt) >= Date.parse(p.createdAt) - 5 * 60e3);
     const targetOf = id => {
       const cur = curOf(id), p = local[id] ? projectNamed(projects, local[id].project) : null;
-      if (p && (!cur || same(cur, dataFull) || isProjectRepo(cur))) return p.repo;
+      if (p && (!cur || ((same(cur, dataFull) || isProjectRepo(cur)) && onPurpose(local[id], p)))) return p.repo;
       return cur;
     };
     let access = '';
@@ -493,7 +515,7 @@
     const merged = {}, gone = [], dropped = [], errors = [];
     let pushed = 0, commitUrl = '';
     const absorb = (res, full) => {
-      Object.keys(res.projects).forEach(id => { merged[id] = res.projects[id]; homes[id] = full; });
+      Object.keys(res.projects).forEach(id => { merged[id] = res.projects[id]; homes[id] = full; const g = gone.indexOf(id); if (g >= 0) gone.splice(g, 1); });
       caches[full] = res.cache; pushed += res.pushed; if (res.commitUrl) commitUrl = res.commitUrl;
       (res.gone || []).forEach(id => { delete homes[id]; if (!gone.includes(id)) gone.push(id); });
     };
@@ -504,13 +526,17 @@
       message: opts.message || 'Loom: sync harnesses', onRetry: opts.onRetry }, extra);
 
     // 1. The data repo, with the roster: FTEs only. A harness on its way out to a project is still written
-    // here (its copy here is the safe one until the project has it); one a project already holds is a
-    // stray here, deleted (a move whose delete failed).
+    // here (its copy here is the safe one until the project has it). A copy here of one a project holds is
+    // read, never written, and settled after the projects (step 4).
+    let fromData = {};
     try {
       const here = {};
       Object.keys(docs).forEach(id => { if (same(curOf(id), dataFull) || !targetOf(id)) here[id] = docs[id]; });
-      const res = await data.sync(here, roster, caches[dataFull], syncOpts({ roster: true, deleteStrays: true,
-        belongsHere: (id, r) => !SGM().sharedRepo(r, id) && !isProjectRepo(prevHomes[id]) }));
+      // One kept elsewhere is never "gone" from here: its file left with it.
+      const mineHere = id => !!here[id] && isDirty(id), keep = id => !here[id] || isDirty(id);
+      const res = await data.sync(here, roster, caches[dataFull], syncOpts({ roster: true, deleteStrays: true, edited: mineHere, keepLocal: keep,
+        belongsHere: (id, r) => !SGM().sharedRepo(r, id) }));
+      fromData = res.projects;
       access = 'fte'; roster = res.roster; absorb(res, dataFull);
       res.moved.forEach(id => { homes[id] = SGM().sharedRepo(roster, id) || prevHomes[id]; });
     } catch (e) {
@@ -530,6 +556,12 @@
       // A synced copy with no home this browser knows of counts as unreachable too.
       Object.keys(docs).forEach(id => { const t = homeTarget(id); if (!isDirty(id) && (t ? !listed.some(f => same(f, t)) : !!bases[id])) drop(id); });
     }
+    // A harness moving goes into its project saying where from and as which version, so a copy left behind
+    // can be told from one a stale browser wrote there after the move (step 4).
+    Object.keys(docs).forEach(id => {
+      const from = curOf(id), to = targetOf(id);
+      if (from && to && !same(from, to) && docs[id].harness) docs[id] = Object.assign({}, docs[id], { harness: Object.assign({}, docs[id].harness, { movedFrom: { repo: from, stamp: stampKey(local[id]) } }) });
+    });
     const projectRepos = projects.map(p => p.repo);
     repos = repos.filter(f => !projectRepos.some(p => same(p, f))).concat(projectRepos);
     for (const full of repos) {
@@ -563,11 +595,24 @@
         errors.push({ repo: to, message: (local[id].title || 'A harness') + ': moved into ' + to.split('/')[1] + ', but its old copy in ' + from.split('/')[1] + ' is still there (' + e.message + ')' });
       }
     }
-    // loom_data's copy goes in one commit for every move out of it.
-    const outOfData = moves.filter(m => same(m.from, dataFull));
-    if (outOfData.length) {
+    // 4. loom_data's copies of harnesses now in projects go in one commit: this sync's moves, and copies left
+    // by an earlier move. A copy left behind is the version that moved (its stamp is the project copy's
+    // movedFrom), or the project's own; any other was written after the move by a browser that missed it,
+    // so it's kept as a "(conflict copy)" (which goes into the project at the next sync), never lost.
+    const outOfData = moves.filter(m => same(m.from, dataFull)), left = [];
+    Object.keys(fromData).forEach(id => {
+      if (moves.some(m => m.id === id) || !isProjectRepo(homes[id]) || !merged[id]) return;
+      const d = unwrap(JSON.parse(JSON.stringify(fromData[id]))), w = unwrap(JSON.parse(JSON.stringify(merged[id])));
+      if (!d || !w) return;
+      const k = stampKey(d);
+      if (k !== stampKey(w) && !(w.movedFrom && w.movedFrom.stamp === k)) conflicts.push(conflictCopy(d, w, 'h', 'Untitled harness'));
+      left.push(id);
+    });
+    const clear = outOfData.map(m => m.id).concat(left);
+    if (clear.length) {
       try {
-        await data.putFiles(outOfData.map(m => ({ path: 'projects/' + m.id + '.json', remove: true })), { message: 'Loom: ' + (outOfData.length === 1 ? 'a harness' : outOfData.length + ' harnesses') + ' moved to customer projects' });
+        await data.putFiles(clear.map(id => ({ path: 'projects/' + id + '.json', remove: true })), { message: 'Loom: ' + (clear.length === 1 ? 'a harness' : clear.length + ' harnesses') + ' moved to customer projects' });
+        if (caches[dataFull]) clear.forEach(id => { delete caches[dataFull]['projects/' + id + '.json']; });
       } catch (e) {
         errors.push({ repo: dataFull, message: 'Moved into customer projects, but the old copies in ' + cfg.dataRepo + ' are still there (' + e.message + '); the next sync removes them.' });
       }

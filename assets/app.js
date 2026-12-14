@@ -2193,13 +2193,16 @@
     const h = H();
     const name = (window.prompt('Name of the new customer project (for example, the client’s project name):', h && h.project && !R.projectFor(h.project) ? h.project : '') || '').replace(/\s+/g, ' ').trim();
     if (!name) return;
+    // Filed on purpose (projectAt), even when Project already said that name.
+    const fileIn = p => change(x => { x.project = p; x.projectAt = new Date().toISOString(); });
     const there = R.projectFor(name);
-    if (there) { if (h) { setField('h.project', there.name); toast(`${there.name} is already a project: this harness goes into it at the next sync.`); } return; }
+    if (there) { if (h) { fileIn(there.name); toast(`${there.name} is already a project: this harness goes into it at the next sync.`); } return; }
     toast('Making ' + name + '…');
     try {
       const r = await R.createProject(name);
-      if (h && S.store[h.id] && !h.deleted) setField('h.project', r.project.name);
-      toast(`${r.project.name} is ready${r.accepted ? '' : ' (accept its invitation from GitHub or the banner to sync it)'}.`);
+      if (h && S.store[h.id] === h && !h.deleted && H() === h) fileIn(r.project.name);
+      const owner = String(r.login || '').toLowerCase() === String(R.config().owner).toLowerCase();
+      toast(`${r.project.name} is ready${r.accepted || owner ? '' : ' (accept its invitation from GitHub or the banner to sync it)'}.`);
       syncNow(true);
     } catch (e) {
       const why = e.code === 'not_on_roster' ? 'Ask someone at Dovetail to add you in People & access first, then try again.'
@@ -2492,6 +2495,8 @@
           // Name and part number also show in Signoff PL, and can be edited there: the newer edit
           // wins, by identAt (assets/store.js, adoptFromPl).
           if ((k === 'title' || k === 'pn') && String(h[k] || '') !== String(v)) h.identAt = new Date().toISOString();
+          // Set on purpose: a harness moves into the customer project it names only then (store.js targetOf).
+          if (k === 'project' && String(h.project || '').trim() !== String(v).trim()) h.projectAt = new Date().toISOString();
           h[k] = k === 'project' ? String(v).trim() : v;
         }
       } else if (f.startsWith('len.')) {

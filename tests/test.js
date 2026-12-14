@@ -752,7 +752,7 @@
     let res = await R.sync({ [h.id]: h, [k.id]: k }, opts(hub));
     eq(res.projects.map(p => [p.name, p.repo]), [['Gizmo Works', full]], 'the project is found and named from its project.json');
     eq(res.homes[h.id], D, 'a Project matching no project stays in loom_data');
-    res.store[h.id].project = 'gizmo works'; res.store[h.id].updated = Date.now() + 1000;
+    res.store[h.id].project = 'gizmo works'; res.store[h.id].projectAt = new Date().toISOString(); res.store[h.id].updated = Date.now() + 1000;
     res = await R.sync(res.store, opts(hub));
     eq([res.homes[h.id], res.homes[k.id]], [full, D]);
     ok(hub.files(full)['projects/' + h.id + '.json'], 'written into the project');
@@ -769,7 +769,7 @@
     const h = harness('Pump lead');
     let res = await R.sync({ [h.id]: h }, opts(hub));
     hub.refuse = { [full]: true };
-    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].title = 'Renamed'; res.store[h.id].updated = Date.now() + 1000;
+    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].projectAt = new Date().toISOString(); res.store[h.id].title = 'Renamed'; res.store[h.id].updated = Date.now() + 1000;
     res = await R.sync(res.store, opts(hub));
     const kept = JSON.parse(hub.files(D)['projects/' + h.id + '.json']);
     eq([kept.meta.name, kept.meta.project, res.homes[h.id], res.moves.length], ['Renamed', 'Gizmo Works', D, 0]);
@@ -780,18 +780,72 @@
     ok(hub.files(full)['projects/' + h.id + '.json'] && !hub.files(D)['projects/' + h.id + '.json'], 'moved at the next sync');
   });
 
-  test('projects: a loom_data copy left by a failed delete is removed at the next sync, never read over the project’s', async () => {
+  test('projects: a loom_data copy left behind is removed, never read over the project’s; one written after the move is kept as a conflict copy', async () => {
     const hub = setup();
     const full = projectOnHub(hub, 'Gizmo Works');
-    const h = harness('Pump lead', { project: 'Gizmo Works' });
+    const h = harness('Pump lead');
     let res = await R.sync({ [h.id]: h }, opts(hub));
-    eq(res.homes[h.id], full, 'never synced: straight into the project');
-    // An old copy turns up in loom_data (as if a delete had failed).
-    const stale = JSON.parse(hub.files(full)['projects/' + h.id + '.json']);
-    stale.harness.title = 'Old'; stale.harness.updated -= 60000;
-    hub.push(D, Object.assign(hub.files(D), { ['projects/' + h.id + '.json']: stable(stale) }));
+    const moved = JSON.parse(hub.files(D)['projects/' + h.id + '.json']);   // what a failed delete would leave
+    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].projectAt = new Date().toISOString(); res.store[h.id].updated = Date.now() + 1000;
+    res = await R.sync(res.store, opts(hub));
+    const leftover = JSON.parse(hub.files(full)['projects/' + h.id + '.json']);
+    eq(leftover.harness.movedFrom, { repo: D, stamp: R.stampKey(res.store[h.id]) }, 'the moved copy says where from and as which version');
+    // 1. The version that moved turns up again in loom_data (a delete that failed): removed, no copy.
+    const same = JSON.parse(JSON.stringify(leftover)); delete same.harness.movedFrom;
+    hub.push(D, Object.assign(hub.files(D), { ['projects/' + h.id + '.json']: stable(same) }));
+    res = await R.sync(res.store, opts(hub));
+    eq([res.store[h.id].title, !!hub.files(D)['projects/' + h.id + '.json'], res.conflicts.length], ['Pump lead', false, 0]);
+    // 2. Another version there (a browser that missed the move wrote it): kept as a conflict copy, then removed.
+    moved.harness.title = 'Edited elsewhere'; moved.harness.updated = Date.now() + 5000; moved.harness.updatedBy = 'bob';
+    hub.push(D, Object.assign(hub.files(D), { ['projects/' + h.id + '.json']: stable(moved) }));
     res = await R.sync(res.store, opts(hub));
     eq([res.store[h.id].title, !!hub.files(D)['projects/' + h.id + '.json']], ['Pump lead', false]);
+    eq(res.conflicts.map(c => c.title), ['Edited elsewhere (conflict copy)']);
+  });
+
+  test('projects: a Project that already named the client moves nothing when someone makes that project; set on purpose, it does', async () => {
+    const hub = setup();
+    const h = harness('Old lead', { project: 'Gizmo Works' }), early = harness('Earlier', { project: 'Gizmo Works', projectAt: '2026-12-01T00:00:00.000Z' });
+    let res = await R.sync({ [h.id]: h, [early.id]: early }, opts(hub));
+    const full = projectOnHub(hub, 'Gizmo Works');   // made 2026-12-14, after both were filed
+    res = await R.sync(res.store, opts(hub));
+    eq([res.homes[h.id], res.homes[early.id], res.moves.length], [D, D, 0], 'neither moves on its own');
+    ok(hub.files(D)['projects/' + h.id + '.json'] && !hub.files(full)['projects/' + h.id + '.json'], 'still in loom_data only');
+    res.store[h.id].projectAt = new Date().toISOString(); res.store[h.id].updated = Date.now() + 1000;
+    res = await R.sync(res.store, opts(hub));
+    eq([res.homes[h.id], res.homes[early.id]], [full, D], 'filed on purpose: it moves');
+  });
+
+  test('projects: a browser that missed a move follows it, and its edit is kept (never written back to loom_data)', async () => {
+    const NSB = 'loom.testB.';
+    const clearB = () => Object.keys(localStorage).filter(k => k.indexOf(NSB) === 0).forEach(k => localStorage.removeItem(k));
+    try {
+      const hub = setup();
+      const full = projectOnHub(hub, 'Gizmo Works');
+      const h = harness('Shared lead');
+      const a = (await R.sync({ [h.id]: h }, opts(hub))).store;
+      // Browser B syncs it too.
+      R.setNamespace(NSB); clearB(); if (LM.local) LM.local.reset(NSB);
+      localStorage.setItem(NSB + 'repos', JSON.stringify({ owner: OWNER }));
+      const b = (await R.sync({}, opts(hub))).store;
+      // A files it in the project.
+      R.setNamespace(NSP);
+      a[h.id].project = 'Gizmo Works'; a[h.id].projectAt = new Date().toISOString(); a[h.id].updated = Date.now() + 1000;
+      let ra = await R.sync(a, opts(hub));
+      eq(ra.homes[h.id], full);
+      // B, which missed it, edits and syncs.
+      R.setNamespace(NSB);
+      b[h.id].title = 'Edited by B'; b[h.id].updated = Date.now() + 5000;
+      const rb = await R.sync(b, opts(hub));
+      eq([rb.homes[h.id], rb.store[h.id].title], [full, 'Edited by B'], 'B follows the move');
+      ok(!hub.files(D)['projects/' + h.id + '.json'], 'nothing written back to loom_data');
+      eq(JSON.parse(hub.files(full)['projects/' + h.id + '.json']).meta.name, 'Edited by B', 'the newer edit is the project’s copy');
+      eq(rb.conflicts.length, 1, 'and A’s version is kept as a conflict copy');
+      // A again: one live copy, B's edit.
+      R.setNamespace(NSP);
+      ra = await R.sync(ra.store, opts(hub));
+      eq([ra.store[h.id].title, ra.homes[h.id]], ['Edited by B', full]);
+    } finally { R.setNamespace(NSP); clearB(); if (LM.local) LM.local.reset(NSB); }
   });
 
   test('projects: a contractor’s harness goes into their project, moves between projects, and reaches the FTE', async () => {
@@ -804,7 +858,7 @@
     ok(hub.files(a)['projects/' + h.id + '.json'], 'written into the project');
     ok(cres.errors.some(e => /kept only in this browser/.test(e.message)), 'the one with no project stays here, and says so');
     // Moved to the other project.
-    cres.store[h.id].project = 'Widget Co'; cres.store[h.id].updated = Date.now() + 1000;
+    cres.store[h.id].project = 'Widget Co'; cres.store[h.id].projectAt = new Date().toISOString(); cres.store[h.id].updated = Date.now() + 1000;
     cres = await R.sync(cres.store, cat);
     eq([cres.homes[h.id], !!hub.files(b)['projects/' + h.id + '.json'], !!hub.files(a)['projects/' + h.id + '.json']], [b, true, false]);
     // A name matching no project the contractor can open keeps it where it is.
@@ -825,7 +879,7 @@
     let res = await R.sync({ [h.id]: h }, opts(hub));
     const full = shareOnHub(hub, h.id, 'shared-one');
     res = await R.sync(res.store, opts(hub));
-    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].updated = Date.now() + 1000;
+    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].projectAt = new Date().toISOString(); res.store[h.id].updated = Date.now() + 1000;
     res = await R.sync(res.store, opts(hub));
     eq([res.homes[h.id], res.moves.length], [full, 0]);
   });
