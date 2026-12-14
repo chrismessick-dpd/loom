@@ -716,17 +716,146 @@
     hub.repos[full].collaborators = ['alice'];
     clearNs();
     localStorage.setItem(NSP + 'repos', JSON.stringify({ owner: OWNER }));
-    cres = await R.sync(cres.store, cat).catch(e => e);
-    ok(cres.status === 404, 'with no harness shared any more a contractor gets the 404, as with no data repo');
+    cres = await R.sync(cres.store, cat);
+    eq([cres.access, cres.dropped], ['contractor', [h.id]], 'with nothing shared any more, her untouched copy is dropped (no error: she can still create a project)');
   });
 
-  test('sync with no data repo fails with 404', async () => {
+  test('sync: someone who can’t open the data repo and has nothing shared syncs nothing, and keeps their harnesses', async () => {
     clearNs();
     localStorage.setItem(NSP + 'repos', JSON.stringify({ owner: OWNER }));
     const hub = new FakeHub();
-    let err = null;
-    try { await R.sync({ x: harness('x') }, opts(hub)); } catch (e) { err = e; }
-    ok(err && err.status === 404, 'expected a 404, got ' + (err && (err.status || err.message)));
+    const x = harness('Made offline');
+    const res = await R.sync({ [x.id]: x }, opts(hub));
+    eq([res.access, Object.keys(res.store), res.dropped], ['contractor', [], []]);
+    ok(res.errors.length === 1 && /kept only in this browser/.test(res.errors[0].message), 'it says the harness stays here: ' + JSON.stringify(res.errors));
+  });
+
+  // ── Customer projects (docs/projects.md): loom-project-<slug> repos ──
+  function projectOnHub(hub, name, members) {
+    const slug = R.projectSlug(name), full = OWNER + '/loom-project-' + slug;
+    hub.makeRepo(full, { 'README.md': '#', 'project.json': stable({ schema: 1, name, slug, createdAt: '2026-12-14T00:00:00.000Z', createdBy: 'alice' }) }, members || ['alice', 'cat']);
+    return full;
+  }
+  const asCat = hub => { clearNs(); localStorage.setItem(NSP + 'repos', JSON.stringify({ owner: OWNER })); return { token: 'tok-cat', fetch: hub.fetchFor('tok-cat') }; };
+  const D = OWNER + '/loom_data';
+
+  test('projects: slugs and matching a Project field', () => {
+    eq([R.projectSlug('Gizmo Works'), R.projectSlug('  Café / Ünit 2 '), R.projectSlug('!!!')], ['gizmo-works', 'cafe-unit-2', '']);
+    const list = [{ name: 'Gizmo Works', slug: 'gizmo-works', repo: 'o/loom-project-gizmo-works' }];
+    eq([!!R.projectNamed(list, 'gizmo works'), !!R.projectNamed(list, 'Gizmo-Works'), !!R.projectNamed(list, 'Gizmo'), !!R.projectNamed(list, '')], [true, true, false, false]);
+  });
+
+  test('projects: a harness whose Project names a project moves into it: written, read back, then gone from loom_data', async () => {
+    const hub = setup();
+    const full = projectOnHub(hub, 'Gizmo Works');
+    const h = harness('Pump lead', { project: 'Other client' }), k = harness('Stays');
+    let res = await R.sync({ [h.id]: h, [k.id]: k }, opts(hub));
+    eq(res.projects.map(p => [p.name, p.repo]), [['Gizmo Works', full]], 'the project is found and named from its project.json');
+    eq(res.homes[h.id], D, 'a Project matching no project stays in loom_data');
+    res.store[h.id].project = 'gizmo works'; res.store[h.id].updated = Date.now() + 1000;
+    res = await R.sync(res.store, opts(hub));
+    eq([res.homes[h.id], res.homes[k.id]], [full, D]);
+    ok(hub.files(full)['projects/' + h.id + '.json'], 'written into the project');
+    ok(!hub.files(D)['projects/' + h.id + '.json'], '…and its loom_data copy is gone');
+    eq(res.moves.map(m => [m.id, m.from, m.to]), [[h.id, D, full]]);
+    eq([R.projectOf(h.id).name, R.projectOf(k.id), R.isShared(h.id)], ['Gizmo Works', null, false]);
+    const again = await R.sync(res.store, opts(hub));
+    eq([again.pushed, again.moves.length, again.homes[h.id]], [0, 0, full], 'a second sync has nothing to do');
+  });
+
+  test('projects: when the project can’t be written, the loom_data copy stays and holds the edit', async () => {
+    const hub = setup();
+    const full = projectOnHub(hub, 'Gizmo Works');
+    const h = harness('Pump lead');
+    let res = await R.sync({ [h.id]: h }, opts(hub));
+    hub.refuse = { [full]: true };
+    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].title = 'Renamed'; res.store[h.id].updated = Date.now() + 1000;
+    res = await R.sync(res.store, opts(hub));
+    const kept = JSON.parse(hub.files(D)['projects/' + h.id + '.json']);
+    eq([kept.meta.name, kept.meta.project, res.homes[h.id], res.moves.length], ['Renamed', 'Gizmo Works', D, 0]);
+    ok(!hub.files(full)['projects/' + h.id + '.json'] && res.errors.length >= 1, 'the failure is reported');
+    // Writable again: the next sync finishes the move.
+    hub.refuse = null;
+    res = await R.sync(res.store, opts(hub));
+    ok(hub.files(full)['projects/' + h.id + '.json'] && !hub.files(D)['projects/' + h.id + '.json'], 'moved at the next sync');
+  });
+
+  test('projects: a loom_data copy left by a failed delete is removed at the next sync, never read over the project’s', async () => {
+    const hub = setup();
+    const full = projectOnHub(hub, 'Gizmo Works');
+    const h = harness('Pump lead', { project: 'Gizmo Works' });
+    let res = await R.sync({ [h.id]: h }, opts(hub));
+    eq(res.homes[h.id], full, 'never synced: straight into the project');
+    // An old copy turns up in loom_data (as if a delete had failed).
+    const stale = JSON.parse(hub.files(full)['projects/' + h.id + '.json']);
+    stale.harness.title = 'Old'; stale.harness.updated -= 60000;
+    hub.push(D, Object.assign(hub.files(D), { ['projects/' + h.id + '.json']: stable(stale) }));
+    res = await R.sync(res.store, opts(hub));
+    eq([res.store[h.id].title, !!hub.files(D)['projects/' + h.id + '.json']], ['Pump lead', false]);
+  });
+
+  test('projects: a contractor’s harness goes into their project, moves between projects, and reaches the FTE', async () => {
+    const hub = setup();
+    const a = projectOnHub(hub, 'Gizmo Works'), b = projectOnHub(hub, 'Widget Co');
+    const cat = asCat(hub);
+    const h = harness('From a file', { project: 'Gizmo Works' }), loose = harness('No project yet');
+    let cres = await R.sync({ [h.id]: h, [loose.id]: loose }, cat);
+    eq([cres.access, cres.homes[h.id], cres.homes[loose.id]], ['contractor', a, undefined]);
+    ok(hub.files(a)['projects/' + h.id + '.json'], 'written into the project');
+    ok(cres.errors.some(e => /kept only in this browser/.test(e.message)), 'the one with no project stays here, and says so');
+    // Moved to the other project.
+    cres.store[h.id].project = 'Widget Co'; cres.store[h.id].updated = Date.now() + 1000;
+    cres = await R.sync(cres.store, cat);
+    eq([cres.homes[h.id], !!hub.files(b)['projects/' + h.id + '.json'], !!hub.files(a)['projects/' + h.id + '.json']], [b, true, false]);
+    // A name matching no project the contractor can open keeps it where it is.
+    cres.store[h.id].project = 'Nobody'; cres.store[h.id].updated = Date.now() + 2000;
+    cres = await R.sync(cres.store, cat);
+    eq(cres.homes[h.id], b);
+    // Alice's browser: she sees it in the project.
+    clearNs();
+    localStorage.setItem(NSP + 'repos', JSON.stringify({ owner: OWNER }));
+    const res = await R.sync({}, opts(hub));
+    eq([res.store[h.id].title, res.homes[h.id]], ['From a file', b]);
+  });
+
+  test('projects: a harness in a shared review-loom repo stays there', async () => {
+    const hub = setup();
+    projectOnHub(hub, 'Gizmo Works');
+    const h = harness('Shared one');
+    let res = await R.sync({ [h.id]: h }, opts(hub));
+    const full = shareOnHub(hub, h.id, 'shared-one');
+    res = await R.sync(res.store, opts(hub));
+    res.store[h.id].project = 'Gizmo Works'; res.store[h.id].updated = Date.now() + 1000;
+    res = await R.sync(res.store, opts(hub));
+    eq([res.homes[h.id], res.moves.length], [full, 0]);
+  });
+
+  test('projects: New project calls the Worker, then accepts the invitation', async () => {
+    clearNs();
+    localStorage.setItem(NSP + 'repos', JSON.stringify({ owner: OWNER }));
+    const hub = new FakeHub(), W = 'https://worker.test', calls = [];
+    const gh = hub.fetchFor('tok-cat');
+    const f = async (url, o) => {
+      if (url.indexOf(W) !== 0) return gh(url, o);
+      const body = JSON.parse(o.body), route = url.slice(W.length);
+      calls.push(route + ' ' + body.access_token);
+      const reply = (status, data) => ({ ok: status < 300, status, json: async () => data });
+      if (route === '/projects') {
+        if (body.name === 'Taken') return reply(409, { error: 'exists', error_description: 'There is already a project named like that.' });
+        const slug = R.projectSlug(body.name), full = OWNER + '/loom-project-' + slug;
+        hub.makeRepo(full, { 'project.json': stable({ schema: 1, name: body.name, slug }) }, [OWNER]);
+        hub.repos[full].invitations.push({ id: 77, login: 'cat' });
+        return reply(201, { login: 'cat', project: { name: body.name, slug, repo: full, createdBy: 'cat' }, invited: ['cat'], notInvited: [] });
+      }
+      if (route === '/invitations') return reply(200, { login: 'cat', invitations: [{ id: 77, repo: OWNER + '/loom-project-gizmo-works' }] });
+      return reply(404, {});
+    };
+    const made = await R.createProject('Gizmo Works', { token: 'tok-cat', fetch: f, worker: W });
+    eq([made.project.repo, made.accepted, calls], [OWNER + '/loom-project-gizmo-works', true, ['/projects tok-cat', '/invitations tok-cat']]);
+    ok(hub.repos[made.project.repo].collaborators.includes('cat'), 'the invitation was accepted');
+    eq(R.projects().map(p => p.name), ['Gizmo Works'], 'listed at once, before a sync');
+    const err = await R.createProject('Taken', { token: 'tok-cat', fetch: f, worker: W }).catch(e => e);
+    eq([err.code, err.status], ['exists', 409]);
   });
 
   // ── Copy and paste parts ──

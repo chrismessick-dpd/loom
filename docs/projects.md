@@ -71,13 +71,55 @@ access to the old repo is invited to the project repo. The old repos stay until 
   created a private repo with `POST /user/repos` (201, made under the owner account) and deleted it (204); a
   read with Chris's token then found it gone (404). So no organization or extra token is needed. Adding a
   collaborator by the installation token wasn't tried (it would send a real invitation).
-- **Built (2026-12-14, not deployed):** the Worker's `POST /projects` (`signoff-auth` README). Who may create:
+- **Built and deployed (2026-12-14):** the Worker's `POST /projects` (`signoff-auth` README). Who may create:
   anyone live on Signoff EE's or Loom's roster, any role (clients too, as the suite treats them like
   contractors), or the owner; a stranger who signs in can't. At most 10 projects per non-FTE. The caller and the
   FTEs are invited; a project whose caller can't be invited is deleted again.
-- Who can add people to a project: anyone on it, or only FTEs and its creator.
+- Who can add people to a project: anyone on it, or only FTEs and its creator. (Not built: Loom has no people
+  panel for projects yet. The Worker invites the creator and the FTEs.)
 - Who can delete or rename a project.
 - Whether PL's People & access should show Loom projects as rows.
+
+## Built in Loom (2026-12-14): harnesses
+- **Finding projects.** Each sync lists the repos the sign-in can open once (`listRepos`). It reads each
+  `loom-project-*` repo's `project.json` once and keeps it (`readProjects`; `loom.v1.projects` and
+  `projectMeta`).
+- **Where a harness belongs** (`store.js` `targetOf`):
+  - Project names a project this sign-in can open, matched by name without case or by slug (`projectNamed`):
+    the harness goes there if it is in `loom_data`, in another project, or not synced anywhere yet.
+  - In a shared `review-loom-*` repo: it stays there. Folding those in is the data step below.
+  - Project names no project, or is cleared: it stays where it is.
+  - For a contractor, a harness with nowhere to go stays in the browser, and the sync says so.
+- **The move:**
+  1. `loom_data` still gets the edited copy, so it is the safe one.
+  2. The project repos sync last, so the project's copy wins.
+  3. The new file is read back from the project.
+  4. Only then is the old file deleted, in its own commit. `loom_data`'s copies go in one commit for every
+     move out of it.
+- **When a move doesn't finish:**
+  - If the project can't be written, nothing is deleted and the next sync tries again.
+  - If the delete fails, `loom_data` removes the old file as a stray at a later sync.
+  - An old copy left in another project is never read, so it can't win.
+- **A contractor with nothing shared and no project** syncs nothing. That is no longer an error, so New project
+  stays in reach.
+- **The page:**
+  - Project suggests the customer projects too.
+  - Under Project, a line says where the harness is kept or where it goes next.
+  - **New project…** asks for a name and calls the Worker (`createProject`). It then accepts the caller's
+    invitation by id, found through the Worker's `/invitations`, files the harness in the new project, and
+    syncs.
+  - The Worker refuses a name already taken (409) and someone on no roster (403), each with its reason. A name
+    that is already a project just files the harness there.
+  - Only the hosted page creates projects. localhost has the dev Worker, which has no `/projects`.
+- **Tests** (`tests/test.html`, 133): the move and its read-back, a failed project write keeping the
+  `loom_data` copy, a stale `loom_data` copy removed and never read, a contractor's harness going into a
+  project and then to another, a shared harness staying, and New project against a fake Worker.
+- **Not yet:**
+  - systems and formboards in projects (still `loom_data`, FTE only);
+  - the people panel;
+  - Signoff PL reading `loom-project-*`;
+  - folding in the `review-loom-*` shares (a data step: a dry run, then Chris's OK);
+  - a first live move.
 
 ## Client data
 

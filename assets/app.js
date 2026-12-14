@@ -2166,6 +2166,16 @@
     const placed = parts.length ? `<div class="pl-links">${parts.map(p => `<div class="pl-link"><span class="lay-ico">${ICON.harness}</span><div><b>${esc(p.projectName)}</b><div class="f-hint">${esc(p.path.concat(p.name).join(' › '))}</div></div></div>`).join('')}</div>` : '';
     // A harness shared from Signoff PL lives in its own private repo (signoff_pl/docs/sharing.md).
     const shared = !DEMO && R && R.isShared(h.id) ? `<div class="f-hint">Shared: kept in ${esc(R.homeOf(h.id))}, with the people the product is shared with.</div>` : '';
+    // Customer projects (docs/projects.md): a harness lives in the project its Project names, with everyone
+    // on that project. New project… makes one through the sign-in service.
+    const live = !DEMO && R && R.signedIn();
+    if (live) R.projects().forEach(p => names.add(p.name));
+    const home = live ? R.projectOf(h.id) : null, next = live && h.project ? R.projectFor(h.project) : null;
+    const where = !live ? ''
+      : home ? (next && next.repo !== home.repo ? `Moves into the ${next.name} customer project at the next sync.` : `Kept in the ${home.name} customer project, with everyone on it.`)
+      : next && !R.isShared(h.id) ? `Goes into the ${next.name} customer project at the next sync.`
+      : R.access() === 'contractor' && !R.isShared(h.id) ? 'Kept only in this browser until Project names one of your customer projects (or make one).' : '';
+    const custom = live ? `<div class="f-hint lm-proj">${where ? esc(where) + ' ' : ''}<button class="btn" data-act="new-project">New project…</button></div>` : '';
     // Chris: say what the field does, not how PL matches it.
     const what = 'The client project this harness is for. Once it’s set, the harness shows up in that project in Signoff PL, ready to add to the product.';
     const hint = DEMO ? what
@@ -2175,7 +2185,28 @@
       : h.plPart && pl && !pl.planned ? 'Started from a Part in Signoff PL. PL links it to that Part at its next sync, once this harness has synced.'
       : h.project ?'Waiting in that project in Signoff PL: add it there to place it in the product.' : what;
     return fld('Project', `<input class="input" data-f="h.project" list="lm-projects" value="${esc(h.project || '')}" placeholder="Client project">` +
-      `<datalist id="lm-projects">${[...names].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`, hint) + placed + shared;
+      `<datalist id="lm-projects">${[...names].sort().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`, hint) + custom + placed + shared;
+  }
+  // New project…: a customer project made by the sign-in service (anyone on Signoff EE's or Loom's people
+  // list may), then the open harness filed in it, and a sync to put it there.
+  async function newProject() {
+    const h = H();
+    const name = (window.prompt('Name of the new customer project (for example, the client’s project name):', h && h.project && !R.projectFor(h.project) ? h.project : '') || '').replace(/\s+/g, ' ').trim();
+    if (!name) return;
+    const there = R.projectFor(name);
+    if (there) { if (h) { setField('h.project', there.name); toast(`${there.name} is already a project: this harness goes into it at the next sync.`); } return; }
+    toast('Making ' + name + '…');
+    try {
+      const r = await R.createProject(name);
+      if (h && S.store[h.id] && !h.deleted) setField('h.project', r.project.name);
+      toast(`${r.project.name} is ready${r.accepted ? '' : ' (accept its invitation from GitHub or the banner to sync it)'}.`);
+      syncNow(true);
+    } catch (e) {
+      const why = e.code === 'not_on_roster' ? 'Ask someone at Dovetail to add you in People & access first, then try again.'
+        : e.code === 'exists' ? 'There’s already a project named like that. Ask someone on it to share it with you, or pick another name.'
+        : e.message || String(e);
+      toast('Couldn’t make the project. ' + why, 'error');
+    }
   }
   // The harness's own fields: Properties with nothing selected (Chris, 2026-11-14: it was the left panel), and
   // the phone's sheet. more: the splices, notes, and wire sets, between the fields and the checks.
@@ -2695,6 +2726,7 @@
       case 'new': { const n = M.blank(); n.drawnBy = ''; S.store[n.id] = n; S.view = 'build'; openHarness(n.id); toast('Two ends to start. Click a pin, then a pin on the other end, to run a wire.'); break; }
       case 'demo': S.store.hdemo1 = LM.demo.harness(); openHarness('hdemo1'); break;
       case 'pl-start': startFromPl(el.dataset.pl); break;
+      case 'new-project': newProject(); break;
       // The banner's Reset demo: the demo's own storage goes back to just the demo harness, so
       // harnesses made while trying it (the suite tour has one built) go too.
       case 'demo-reset': if (!DEMO) break; S.store = { hdemo1: LM.demo.harness() }; openHarness('hdemo1'); toast('The demo is back as it started.'); break;

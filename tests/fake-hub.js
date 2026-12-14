@@ -57,6 +57,13 @@ function FakeHub() {
       var full2 = m[1] + '/' + m[2], repo = hub.repos[full2], path = m[3];
       if (!repo || repo.collaborators.indexOf(login) < 0) return res(404, { message: 'Not Found' });
       var admin = full2.split('/')[0] === login;
+      // hub.refuse[full] = true: every write to that repo fails (a 403), for tests of a failed write.
+      if (hub.refuse && hub.refuse[full2] && method !== 'GET') return res(403, { message: 'Resource not accessible by integration' });
+      if (method === 'GET' && /^\/contents\//.test(path)) {
+        var cp = decodeURIComponent(path.slice('/contents/'.length)), cv = hub.files(full2)[cp];
+        if (cv == null) return res(404, { message: 'Not Found' });
+        return res(200, { type: 'file', path: cp, encoding: 'base64', content: typeof cv === 'string' ? Signoff.github.b64Encode(cv) : Signoff.github.bytesToB64(cv) });
+      }
       if (method === 'GET' && /^\/git\/ref\/heads\//.test(path)) return res(200, { object: { sha: repo.head } });
       if (method === 'GET' && /^\/git\/commits\//.test(path)) return res(200, { tree: { sha: repo.commits[path.split('/').pop()].tree } });
       if (method === 'GET' && /^\/git\/trees\//.test(path)) {

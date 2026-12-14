@@ -5,7 +5,9 @@
 // `shared` map says which harness lives where. Every repo syncs with the Signoff engine's GitHubStore
 // (assets/vendor/github.js): pull, merge, push one commit with force:false, retry when someone pushed
 // first. An FTE (a token that opens loom_data) syncs it and every repo in the shared map; anyone else
-// syncs the review-loom-* repos their token can list. Each file is an envelope round the harness,
+// syncs the review-loom-* repos their token can list. Customer projects (docs/projects.md) are repos too,
+// loom-project-<slug>: a harness whose Project names one moves into it, and everyone syncs the projects
+// their sign-in can open. Each file is an envelope round the harness,
 // shaped like a Signoff review so Signoff PL reads it as any other design:
 //
 //   { schema: 1, id, meta: { name, number, revision, project, deleted, updatedAt, updatedBy },
@@ -36,7 +38,7 @@
   const SG = window.Signoff || {};
   const DEMO = /[?&]demo\b/.test(location.search);
   let NS = 'loom.v1.';   // tests use their own (setNamespace)
-  const DEFAULTS = { owner: 'chrismessick-dpd', dataRepo: 'loom_data', prefix: 'review-loom-', plRepo: 'signoff_pl_data' };
+  const DEFAULTS = { owner: 'chrismessick-dpd', dataRepo: 'loom_data', prefix: 'review-loom-', projectPrefix: 'loom-project-', plRepo: 'signoff_pl_data' };
 
   // `base` (the harnesses as the last sync left them) is one of the big maps kept in IndexedDB (assets/local.js),
   // written as a snapshot as localStorage kept it; the rest are small and stay in localStorage.
@@ -341,6 +343,77 @@
     write('drawings', next);
   }
 
+  // ── Customer projects (docs/projects.md, Chris, 2026-12-14) ──
+  // A customer project is one private repo, loom-project-<slug>, holding project.json ({ schema, name,
+  // slug, createdAt, createdBy }) beside the harnesses it keeps, as loom_data keeps them. Anyone it's
+  // shared with has the whole project. A harness lives in the project its Project field names (by name,
+  // without case, or by slug); a name that matches no project keeps the harness where it is. Projects
+  // are created by the signoff-auth Worker as the app (POST /projects), since a contractor's sign-in
+  // can't create repos on the owner's account.
+  const projectSlug = name => String(name || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '');
+  // The Worker for this site: keep in step with APPS in assets/vendor/auth.js (as the hub's invites.js does).
+  const PROD_WORKER = 'https://signoff-auth.misty-dawn-b371.workers.dev', DEV_WORKER = 'https://signoff-auth-dev.misty-dawn-b371.workers.dev';
+  const WORKERS = { 'https://chrismessick-dpd.github.io': PROD_WORKER, 'http://localhost:8774': DEV_WORKER, 'http://localhost:8771': DEV_WORKER };
+  const isProjectRepo = full => { const c = config(); return !!full && full.toLowerCase().indexOf((c.owner + '/' + c.projectPrefix).toLowerCase()) === 0; };
+  // The project a Project field names, from a list ({ name, slug, repo }), or null.
+  function projectNamed(list, name) {
+    const n = String(name || '').trim().toLowerCase(), s = projectSlug(name);
+    if (!n) return null;
+    return (list || []).find(p => p.name.toLowerCase() === n) || (s && (list || []).find(p => p.slug === s)) || null;
+  }
+  // Each project repo's project.json, read once and kept (a project's name rarely changes; Refresh reads
+  // them again). A repo whose file can't be read is listed by its slug.
+  async function readProjects(cfg, fulls, mk, fresh) {
+    const kept = fresh ? {} : read('projectMeta', {}), out = [], next = {};
+    for (const full of fulls) {
+      const slug = full.split('/')[1].slice(cfg.projectPrefix.length);
+      let m = kept[full];
+      if (!m) {
+        try {
+          const j = JSON.parse(await mk(full).fileAt('project.json', 'main'));
+          m = { name: String(j.name || slug), slug: String(j.slug || slug), createdBy: String(j.createdBy || ''), createdAt: String(j.createdAt || '') };
+        } catch (e) { m = null; }
+      }
+      if (m) next[full] = m;
+      out.push(Object.assign({ name: slug, slug, repo: full }, m || {}, { repo: full }));
+    }
+    write('projectMeta', next);
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  // A new project through the Worker; then this person's invitation to it is accepted (a sign-in token
+  // can accept an invitation by id, not list one to a private repo, so the Worker looks it up). Resolves
+  // { project: { name, slug, repo }, accepted }. Rejects with err.code from the Worker: not_on_roster,
+  // exists, limit, bad_request, not_configured, or 'offline'.
+  async function createProject(name, opts) {
+    opts = opts || {};
+    const tok = opts.token || token(), url = opts.worker || WORKERS[location.origin], f = opts.fetch || window.fetch.bind(window);
+    if (!tok) { const e = new Error('Sign in first.'); e.code = 'signin'; throw e; }
+    if (!url) { const e = new Error('Projects can only be created from the hosted Loom.'); e.code = 'not_configured'; throw e; }
+    const post = async (route, body) => {
+      let res;
+      try { res = await f(url + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' }); }
+      catch (e) { const x = new Error('Couldn’t reach the sign-in service. Try again.'); x.code = 'offline'; throw x; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { const x = new Error(data.error_description || ('The sign-in service answered ' + res.status + '.')); x.code = data.error || String(res.status); x.status = res.status; throw x; }
+      return data;
+    };
+    const made = await post('/projects', { access_token: tok, name });
+    const p = made.project || {};
+    const project = { name: String(p.name || name), slug: String(p.slug || projectSlug(name)), repo: String(p.repo || '') };
+    // The owner gets no invitation; anyone else accepts theirs now, so the project syncs at once.
+    let accepted = false;
+    try {
+      const inv = await post('/invitations', { access_token: tok });
+      const mine = (inv.invitations || []).find(i => String(i.repo || '').toLowerCase() === project.repo.toLowerCase());
+      if (mine) { await new SG.GitHubAccount(tok, opts.fetch).acceptInvitation(mine.id); accepted = true; }
+    } catch (e) { /* the hub's invitations card offers it at the next load */ }
+    const list = read('projects', []).filter(x => x.repo.toLowerCase() !== project.repo.toLowerCase()).concat([project]);
+    write('projects', list.sort((a, b) => a.name.localeCompare(b.name)));
+    const meta = read('projectMeta', {}); meta[project.repo] = { name: project.name, slug: project.slug, createdBy: String(p.createdBy || ''), createdAt: String(p.createdAt || '') }; write('projectMeta', meta);
+    return { project, accepted, invited: made.invited || [], notInvited: made.notInvited || [] };
+  }
+
   // ── Sync ──
   // store: { id: harness } (the app's S.store; demo harnesses never sync). Resolves
   // { store, pushed, conflicts: [harness copies], gone: [ids], dropped: [ids], errors, pl, login,
@@ -394,14 +467,31 @@
     };
     const merge = data.cfg.merge;
 
-    // Which repo each harness syncs with: the shared map first, then where it last synced from.
+    // The repos this sign-in can open, and the customer projects among them (docs/projects.md).
+    const listed = (await new SG.GitHubAccount(tok, fetchImpl).listRepos(cfg.owner, '')).map(n => cfg.owner + '/' + n);
+    const projects = await readProjects(cfg, listed.filter(isProjectRepo), mk, opts.refreshProjects);
+    write('projects', projects);
+
+    // Which repo each harness syncs with. Where it is now: the shared map first, then where it last synced
+    // from (`cur`). Where it belongs (`target`): the customer project its Project field names, when this
+    // sign-in can open it and the harness is in loom_data, another project, or nowhere yet; a harness in a
+    // shared review-loom-* repo stays there (folding those in is a data step). Else where it is now.
     let roster = read('roster', null) || SGM().emptyRoster();
-    const homes = read('homes', {}), caches = read('caches', {});
+    const homes = read('homes', {}), caches = read('caches', {}), prevHomes = Object.assign({}, homes);
     trustCache(caches, read('stamps', null), local, 'harness', id => 'projects/' + id + '.json', true);
-    const homeOf = id => SGM().sharedRepo(roster, id) || homes[id] || dataFull;
-    const subset = full => { const o = {}; Object.keys(docs).forEach(id => { if (homeOf(id).toLowerCase() === full.toLowerCase()) o[id] = docs[id]; }); return o; };
+    const same = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+    const curOf = id => SGM().sharedRepo(roster, id) || prevHomes[id] || '';
+    const targetOf = id => {
+      const cur = curOf(id), p = local[id] ? projectNamed(projects, local[id].project) : null;
+      if (p && (!cur || same(cur, dataFull) || isProjectRepo(cur))) return p.repo;
+      return cur;
+    };
+    let access = '';
+    // A harness never synced and in no project goes to loom_data for an FTE; anyone else keeps it here.
+    const homeTarget = id => targetOf(id) || (access === 'contractor' ? '' : dataFull);
+    const subset = full => { const o = {}; Object.keys(docs).forEach(id => { if (same(homeTarget(id), full)) o[id] = docs[id]; }); return o; };
     const merged = {}, gone = [], dropped = [], errors = [];
-    let pushed = 0, commitUrl = '', access = '';
+    let pushed = 0, commitUrl = '';
     const absorb = (res, full) => {
       Object.keys(res.projects).forEach(id => { merged[id] = res.projects[id]; homes[id] = full; });
       caches[full] = res.cache; pushed += res.pushed; if (res.commitUrl) commitUrl = res.commitUrl;
@@ -413,35 +503,79 @@
     const syncOpts = extra => Object.assign({ dropGone: true, keepLocal: isDirty, edited: isDirty, mergeOpts: id => ({ base: bases[id] || '' }),
       message: opts.message || 'Loom: sync harnesses', onRetry: opts.onRetry }, extra);
 
-    // 1. The data repo, with the roster: FTEs only.
+    // 1. The data repo, with the roster: FTEs only. A harness on its way out to a project is still written
+    // here (its copy here is the safe one until the project has it); one a project already holds is a
+    // stray here, deleted (a move whose delete failed).
     try {
-      const res = await data.sync(subset(dataFull), roster, caches[dataFull], syncOpts({ roster: true, deleteStrays: true, belongsHere: (id, r) => !SGM().sharedRepo(r, id) }));
+      const here = {};
+      Object.keys(docs).forEach(id => { if (same(curOf(id), dataFull) || !targetOf(id)) here[id] = docs[id]; });
+      const res = await data.sync(here, roster, caches[dataFull], syncOpts({ roster: true, deleteStrays: true,
+        belongsHere: (id, r) => !SGM().sharedRepo(r, id) && !isProjectRepo(prevHomes[id]) }));
       access = 'fte'; roster = res.roster; absorb(res, dataFull);
-      res.moved.forEach(id => { homes[id] = SGM().sharedRepo(roster, id); });
+      res.moved.forEach(id => { homes[id] = SGM().sharedRepo(roster, id) || prevHomes[id]; });
     } catch (e) {
       // The owner, or a token that opened the data repo before, has a settings problem, not a share.
       if (!denied(e) || who.login.toLowerCase() === cfg.owner.toLowerCase() || who.access === 'fte') throw e;
       access = 'contractor'; roster = SGM().emptyRoster();
     }
-    // 2. The shared repos: from the shared map for an FTE, listed by prefix for anyone else.
+    // 2. The shared repos (from the shared map for an FTE, listed by prefix for anyone else), then the
+    // customer projects, last, so a harness moving into one takes its copy there.
     let repos;
     if (access === 'fte') {
       repos = [...new Set(Object.keys(roster.shared || {}).map(id => SGM().sharedRepo(roster, id)).filter(Boolean))];
     } else {
-      const names = await new SG.GitHubAccount(tok, fetchImpl).listRepos(cfg.owner, cfg.prefix);
-      repos = names.map(n => cfg.owner + '/' + n);
-      if (!repos.length) { const e = new Error(dataFull + ' not found, or your token can’t open it.'); e.status = 404; throw e; }
-      // A copy whose repo this token can no longer reach is dropped, unless it has unsynced edits.
-      Object.keys(docs).forEach(id => { if (!repos.includes(homeOf(id)) && !isDirty(id)) drop(id); });
+      repos = listed.filter(f => f.split('/')[1].indexOf(cfg.prefix) === 0);
+      // A copy whose repo this token can no longer reach is dropped, unless it has unsynced edits. (A
+      // contractor with nothing shared yet syncs nothing, and can still create a project.)
+      // A synced copy with no home this browser knows of counts as unreachable too.
+      Object.keys(docs).forEach(id => { const t = homeTarget(id); if (!isDirty(id) && (t ? !listed.some(f => same(f, t)) : !!bases[id])) drop(id); });
     }
+    const projectRepos = projects.map(p => p.repo);
+    repos = repos.filter(f => !projectRepos.some(p => same(p, f))).concat(projectRepos);
     for (const full of repos) {
-      const mine = access === 'fte' ? id => SGM().sharedRepo(roster, id).toLowerCase() === full.toLowerCase() : undefined;
+      // A project holds the harnesses filed in it, and any this browser doesn't know yet. A file for one
+      // filed elsewhere (on its way out, or left by a move whose delete failed) is left alone: read, an
+      // older copy there could win over the copy going where it belongs.
+      const mine = isProjectRepo(full)
+        ? id => !SGM().sharedRepo(roster, id) && (!targetOf(id) || same(targetOf(id), full))
+        : access === 'fte' ? id => same(SGM().sharedRepo(roster, id), full) : undefined;
       try {
         absorb(await mk(full, { merge }).sync(subset(full), null, caches[full], syncOpts({ belongsHere: mine })), full);
       } catch (e) {
         if (denied(e) && access !== 'fte') Object.keys(subset(full)).forEach(id => { if (!isDirty(id)) drop(id); });
         else errors.push({ repo: full, message: denied(e) ? 'No access to ' + full + ' yet. The repo owner needs to invite you.' : full + ': ' + e.message });
       }
+    }
+    // 3. Moves into a project: once this sync has written the harness there, it's read back from there,
+    // and only then is its old file deleted, in a commit of its own. A move that didn't get that far leaves
+    // the old file (loom_data deletes it as a stray at a later sync; another project's is ignored).
+    const moves = [];
+    for (const id of Object.keys(docs)) {
+      const from = curOf(id), to = targetOf(id), path = 'projects/' + id + '.json';
+      if (!from || !to || same(from, to) || !same(homes[id], to) || !merged[id]) continue;
+      try {
+        const back = JSON.parse(await mk(to).fileAt(path, 'main'));
+        if (!back || back.id !== id) throw new Error('its copy there didn’t read back');
+        if (!same(from, dataFull)) await mk(from).putFiles([{ path, remove: true }], { message: 'Loom: harness moved to ' + to.split('/')[1] });
+        if (caches[from]) delete caches[from][path];
+        moves.push({ id, from, to });
+      } catch (e) {
+        errors.push({ repo: to, message: (local[id].title || 'A harness') + ': moved into ' + to.split('/')[1] + ', but its old copy in ' + from.split('/')[1] + ' is still there (' + e.message + ')' });
+      }
+    }
+    // loom_data's copy goes in one commit for every move out of it.
+    const outOfData = moves.filter(m => same(m.from, dataFull));
+    if (outOfData.length) {
+      try {
+        await data.putFiles(outOfData.map(m => ({ path: 'projects/' + m.id + '.json', remove: true })), { message: 'Loom: ' + (outOfData.length === 1 ? 'a harness' : outOfData.length + ' harnesses') + ' moved to customer projects' });
+      } catch (e) {
+        errors.push({ repo: dataFull, message: 'Moved into customer projects, but the old copies in ' + cfg.dataRepo + ' are still there (' + e.message + '); the next sync removes them.' });
+      }
+    }
+    // A harness that has nowhere to go: kept in this browser only.
+    if (access === 'contractor') {
+      const left = Object.keys(docs).filter(id => !homeTarget(id) && !local[id].deleted && !dropped.includes(id));
+      if (left.length) errors.push({ repo: '', message: (left.length === 1 ? '1 harness is' : left.length + ' harnesses are') + ' kept only in this browser. Set Project to one of your customer projects to keep it on GitHub.' });
     }
     const out = {};
     const nextSynced = {};
@@ -467,7 +601,7 @@
     // Each harness as the repo has it now, for Discard changes (base).
     write('base', out);
     write('lastSync', { at: new Date().toISOString(), commitUrl: commitUrl || '', errors });
-    return { store: out, before, beforeStamp, pushed, conflicts, gone, dropped, errors, adopted, pl, login: who.login, access, homes: Object.assign({}, homes), commitUrl };
+    return { store: out, before, beforeStamp, pushed, conflicts, gone, dropped, errors, adopted, pl, projects, moves, login: who.login, access, homes: Object.assign({}, homes), commitUrl };
   }
 
   // ── Systems (assets/system.js, docs/system.md) ──
@@ -702,11 +836,20 @@
   }
   // The repo a harness lives in ('owner/repo'), and whether it is a shared one.
   const homeOf = id => { const r = read('roster', null); return (r && SGM().sharedRepo(r, id)) || read('homes', {})[id] || ''; };
-  const isShared = id => { const h = homeOf(id), c = config(); return !!h && h.toLowerCase() !== (c.owner + '/' + c.dataRepo).toLowerCase(); };
+  const isShared = id => { const h = homeOf(id), c = config(); return !!h && !isProjectRepo(h) && h.toLowerCase() !== (c.owner + '/' + c.dataRepo).toLowerCase(); };
+  // The customer project a harness is kept in ({ name, slug, repo }), or null; and the one a Project field
+  // names, among the projects this sign-in can open (the harness's home from the next sync).
+  const projects = () => read('projects', []);
+  const projectOf = id => {
+    const h = homeOf(id);
+    return isProjectRepo(h) ? (projects().find(p => p.repo.toLowerCase() === h.toLowerCase()) || { name: h.split('/')[1].slice(config().projectPrefix.length), slug: '', repo: h }) : null;
+  };
+  const projectFor = name => projectNamed(projects(), name);
 
   LM.store = {
     DEMO, setNamespace: ns => { NS = ns; }, config, token, signedIn: () => !!token(), envelope, unwrap, summarize, makeMerge, slimPl, plIndex, waiting, startFromPl, adoptFromPl, hash,
     sync, syncSystems, sysUnsynced, forgetSystems, syncFormboards, readFormboardRef, fbUnsynced, forgetFormboards, fbEnvelope, stampKey, edited, baseOf, threeWay, conflictCopy, bare, BASE, sysBase, hasSysBase, loadSysBase, canDiscard, discardCopy, storeDrawings, DRAWING_DIR, unsynced, wasSynced, forget, base, homeOf, isShared, pl: () => read('pl', null), lastSync: () => read('lastSync', null), login: () => read('who', {}).login || '',
     access: () => read('who', {}).access || '',
+    projects, projectOf, projectFor, projectSlug, projectNamed, createProject, isProjectRepo,
   };
 })(window.LM = window.LM || {});
