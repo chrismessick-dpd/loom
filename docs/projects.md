@@ -130,12 +130,12 @@ access to the old repo is invited to the project repo. The old repos stay until 
   - a contractor's harness going into a project and then to another;
   - a shared harness staying;
   - New project against a fake Worker.
-- **Signoff PL** still reads harnesses only from `loom_data`, so a moved harness's PL Part loses its link until
-  PL learns the `loom-project-` prefix. No harness should move for real before then.
+- **No PL needed.** A project is Loom's alone: many will hold harnesses with no PL or Signoff project
+  (Chris, 2026-12-14). When a harness is also a PL Part, PL follows it: its reader lists `loom-project-*`
+  repos too (`signoff_pl` `22393c4`), and its Share and People & access leave such a harness alone.
 - **Not yet:**
   - systems and formboards in projects (still `loom_data`, FTE only);
   - the people panel;
-  - Signoff PL reading `loom-project-*`;
   - folding in the `review-loom-*` shares (a data step: a dry run, then Chris's OK);
   - a first live move.
 
