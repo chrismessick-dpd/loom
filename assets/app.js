@@ -2832,6 +2832,23 @@
   }
 
   document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-pm-q]')) { PM.q = e.target.value; renderPartModal(); } });
+  // A field being typed in (a harness's Title, say) commits on change, which redraws the page. Pressing a
+  // button straight from it blurred the field on mousedown, the redraw replaced the button, and the click
+  // was lost: Save file saved nothing, and a second press saved it (a contractor, 2026-12-14). So a button press
+  // keeps the field focused until its click, which commits the field first (commitField) and then acts.
+  const editingField = () => { const f = document.activeElement; return f && f.dataset && f.dataset.f && /^(INPUT|TEXTAREA)$/.test(f.tagName) ? f : null; };
+  function commitField() { const f = editingField(); if (f) f.blur(); }
+  document.addEventListener('mousedown', e => {
+    const f = editingField();
+    if (f && e.button === 0 && e.target.closest && e.target.closest('[data-act]') && !f.contains(e.target)) e.preventDefault();
+  }, true);
+  // After commitField's redraw the pressed button may be gone: the same button in the new page stands in.
+  const sameAct = a => {
+    if (a.isConnected) return a;
+    const twin = [...document.querySelectorAll('[data-act="' + CSS.escape(a.dataset.act) + '"]')]
+      .find(b => Object.keys(a.dataset).every(k => b.dataset[k] === a.dataset[k]));
+    return twin || a;
+  };
   document.addEventListener('click', e => {
     const t = e.target;
     if (t.id === 'part-modal') { closeParts(); return; }
@@ -2841,7 +2858,7 @@
       if (!t.closest('#sidebar')) return;
     }
     const a = t.closest('[data-act]');
-    if (a && !a.disabled) { onAct(a.dataset.act, a); return; }
+    if (a && !a.disabled) { commitField(); const b = sameAct(a); if (!b.disabled) onAct(b.dataset.act, b); return; }
     const v = t.closest('[data-view]');
     if (v) { S.view = v.dataset.view; S.pending = null; renderAll(); return; }
     // A pick under the open system, in the menu or on its Wires page: kind|id|path.
@@ -2924,7 +2941,7 @@
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
     const mod = e.ctrlKey || e.metaKey;
     // Ctrl+S syncs, as in the other Signoff tools; with no sign-in (or in the demo) it saves a file.
-    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); onAct(canSync() ? 'sync' : 'save'); return; }
+    if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); commitField(); onAct(canSync() ? 'sync' : 'save'); return; }
     if (typing && e.key === 'Escape' && document.activeElement.closest('.title-edit')) { const a = document.activeElement; a.value = a.defaultValue; a.blur(); return; }
     if (typing) { if (e.key === 'Enter' && document.activeElement.tagName === 'INPUT') document.activeElement.blur(); return; }
     if (e.key === '[' && !mod) { e.preventDefault(); toggleSidebar(); return; }
