@@ -24,7 +24,7 @@ the same client simply share its project repo.
 
 1. **Repo name:** prefix `loom-project-` (`loom-project-<slug>`), apart from `review-loom-`.
 2. **Existing per-harness shares** (`review-loom-*`): folded into the project repos.
-3. **Contractors may create projects**, at least in Loom. (How: see *Open* below.)
+3. **Contractors may create projects**, at least in Loom, through the `signoff-auth` Worker (see *Open* below).
 4. **Access is whole project:** everyone on a project sees and edits all of it.
 5. **People are managed in Loom**, with invitations sent from Loom, not by hand on GitHub.
 
@@ -62,12 +62,18 @@ access to the old repo is invited to the project repo. The old repos stay until 
 
 ## Open
 
-- **How a contractor creates a project.** His own sign-in can't create a repo under the owner account. The
-  likely way is the `signoff-auth` Worker: `POST /projects` creates `loom-project-<slug>` as the GitHub App,
-  writes `project.json`, and invites the caller. It needs the App's repository Administration permission
-  (Chris accepts the new permission), and the Worker would check the caller is signed in and limit how
-  many projects one person can make. The other way, a repo in the contractor's own account, leaves the
-  data outside Dovetail's account, so it isn't recommended.
+- **How a contractor creates a project: through the Worker (Chris, 2026-12-14).** His own sign-in can't create
+  a repo under the owner account, so the `signoff-auth` Worker does it: `POST /projects {access_token, name}`
+  checks the caller's sign-in, creates `loom-project-<slug>`, writes `project.json`, and invites the caller
+  (and EE's FTEs), with a limit on how many projects one person can make. It needs the App's repository
+  Administration permission (write), which Chris accepts on the App.
+  **Not yet confirmed:** GitHub's endpoint docs don't say which tokens may create repos. As understood, an App's
+  installation token can create repos only in an *organization* (`POST /orgs/{org}/repos`), not in a personal
+  account, which has no "authenticated user" for it to create under. If that holds, the choice is:
+  (a) move the suite to a GitHub organization (planned anyway; then the App does it all), or (b) give the Worker
+  a fine-grained token of Chris's limited to creating repos, kept as a Worker secret. To settle first, with a
+  throwaway repo name at Chris's OK. Adding collaborators by the installation token on a personal account's
+  repo is also to be confirmed.
 - Who can add people to a project: anyone on it, or only FTEs and its creator.
 - Who can delete or rename a project.
 - Whether PL's People & access should show Loom projects as rows.
