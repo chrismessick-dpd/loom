@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- Loom's tab in the suite's People & access sheet (signoff/assets/people.js frames this page in the hub,
+     Signoff EE, ME, FW, and PL): who is on each Loom customer project, read and changed through the sign-in
+     Worker's /project-people. Loom itself draws the same panel without a frame (assets/projpeople.js). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.sheetjs.com https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://api.github.com https://signoff-auth.misty-dawn-b371.workers.dev https://signoff-auth-dev.misty-dawn-b371.workers.dev https://cdn.jsdelivr.net https://gitlab.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>Loom · Project people</title>
+<link rel="stylesheet" href="assets/suite.css?v=914242d69263">
+<link rel="stylesheet" href="assets/styles.css?v=914242d69263">
+</head>
+<body class="pp-page">
+<div id="pp-root"></div>
+<script src="assets/projpeople-page.js?v=914242d69263"></script>
+<script src="assets/projpeople.js?v=914242d69263"></script>
+</body>
+</html>

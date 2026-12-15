@@ -15,8 +15,8 @@
 <link rel="manifest" href="../signoff/manifest.webmanifest">
 <link rel="apple-touch-icon" href="../signoff/assets/icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Signoff">
-<link rel="stylesheet" href="assets/suite.css?v=f901e9c8d5b5">
-<link rel="stylesheet" href="assets/styles.css?v=f901e9c8d5b5">
+<link rel="stylesheet" href="assets/suite.css?v=914242d69263">
+<link rel="stylesheet" href="assets/styles.css?v=914242d69263">
 </head>
 <body>
 <div id="demo-banner" class="demo-banner" hidden></div>
@@ -80,9 +80,14 @@
       </a>
     </div>
     <!-- People & access (signoff/assets/people.js), for FTEs; Settings is signoff/assets/sidefoot.js's. -->
-    <button type="button" class="side-link" id="people-link" data-people-open title="People and access in Signoff EE, ME, and FW" hidden>
+    <button type="button" class="side-link" id="people-link" data-people-open title="People and access in Signoff EE, ME, FW, and Loom’s customer projects" hidden>
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7.5" cy="7" r="2.8"/><path d="M2.5 16.5c.6-2.8 2.6-4.3 5-4.3s4.4 1.5 5 4.3"/><circle cx="14" cy="7.8" r="2.2"/><path d="M13.6 12.3c2 .1 3.4 1.4 3.9 3.7"/></svg>
       People &amp; access
+    </button>
+    <!-- Loom’s customer projects’ people, for someone signed in who isn’t staff (assets/projpeople.js). -->
+    <button type="button" class="side-link" id="project-people-link" data-act="project-people" title="Who is on your customer projects" hidden>
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="7.5" cy="7" r="2.8"/><path d="M2.5 16.5c.6-2.8 2.6-4.3 5-4.3s4.4 1.5 5 4.3"/><circle cx="14" cy="7.8" r="2.2"/><path d="M13.6 12.3c2 .1 3.4 1.4 3.9 3.7"/></svg>
+      Project people
     </button>
     <div class="side-foot">
       <button class="sync-pill" data-act="sync" id="sync-pill" title="Sync with GitHub (Ctrl+S)">
@@ -126,52 +131,53 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
-<script src="assets/vendor/util.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/gerber.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/classify.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/ipc356.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/assembly.js?v=f901e9c8d5b5"></script>
-<script src="assets/version.js?v=f901e9c8d5b5"></script>
-<script src="assets/util.js?v=f901e9c8d5b5"></script>
-<script src="assets/library.js?v=f901e9c8d5b5"></script>
-<script src="assets/model.js?v=f901e9c8d5b5"></script>
+<script src="assets/vendor/util.js?v=914242d69263"></script>
+<script src="assets/vendor/gerber.js?v=914242d69263"></script>
+<script src="assets/vendor/classify.js?v=914242d69263"></script>
+<script src="assets/vendor/ipc356.js?v=914242d69263"></script>
+<script src="assets/vendor/assembly.js?v=914242d69263"></script>
+<script src="assets/version.js?v=914242d69263"></script>
+<script src="assets/util.js?v=914242d69263"></script>
+<script src="assets/library.js?v=914242d69263"></script>
+<script src="assets/model.js?v=914242d69263"></script>
 <!-- The Signoff engine's GitHub storage (vendored from Signoff EE), then Loom's sync on top of it. -->
-<script src="assets/vendor/model.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/auth.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/github.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/history.js?v=f901e9c8d5b5"></script>
-<script src="assets/history.js?v=f901e9c8d5b5"></script>
-<script src="assets/compare.js?v=f901e9c8d5b5"></script>
-<script src="assets/resolve.js?v=f901e9c8d5b5"></script>
-<script src="assets/local.js?v=f901e9c8d5b5"></script>
-<script src="assets/store.js?v=f901e9c8d5b5"></script>
-<script src="assets/route.js?v=f901e9c8d5b5"></script>
-<script src="assets/connect.js?v=f901e9c8d5b5"></script>
-<script src="assets/conn.js?v=f901e9c8d5b5"></script>
-<script src="assets/tags.js?v=f901e9c8d5b5"></script>
-<script src="assets/system.js?v=f901e9c8d5b5"></script>
-<script src="assets/vendor/model3d.js?v=f901e9c8d5b5"></script>
-<script src="assets/fbroute.js?v=f901e9c8d5b5"></script>
-<script src="assets/stage.js?v=f901e9c8d5b5"></script>
-<script src="assets/formboard.js?v=f901e9c8d5b5"></script>
-<script src="assets/parts.js?v=f901e9c8d5b5"></script>
-<script src="assets/boards.js?v=f901e9c8d5b5"></script>
-<script src="assets/shapes.js?v=f901e9c8d5b5"></script>
-<script src="assets/sheet.js?v=f901e9c8d5b5"></script>
-<script src="assets/step.js?v=f901e9c8d5b5"></script>
-<script src="assets/configure.js?v=f901e9c8d5b5"></script>
-<script src="assets/demo.js?v=f901e9c8d5b5"></script>
+<script src="assets/vendor/model.js?v=914242d69263"></script>
+<script src="assets/vendor/auth.js?v=914242d69263"></script>
+<script src="assets/vendor/github.js?v=914242d69263"></script>
+<script src="assets/vendor/history.js?v=914242d69263"></script>
+<script src="assets/history.js?v=914242d69263"></script>
+<script src="assets/compare.js?v=914242d69263"></script>
+<script src="assets/resolve.js?v=914242d69263"></script>
+<script src="assets/local.js?v=914242d69263"></script>
+<script src="assets/store.js?v=914242d69263"></script>
+<script src="assets/route.js?v=914242d69263"></script>
+<script src="assets/connect.js?v=914242d69263"></script>
+<script src="assets/conn.js?v=914242d69263"></script>
+<script src="assets/tags.js?v=914242d69263"></script>
+<script src="assets/system.js?v=914242d69263"></script>
+<script src="assets/vendor/model3d.js?v=914242d69263"></script>
+<script src="assets/fbroute.js?v=914242d69263"></script>
+<script src="assets/stage.js?v=914242d69263"></script>
+<script src="assets/formboard.js?v=914242d69263"></script>
+<script src="assets/parts.js?v=914242d69263"></script>
+<script src="assets/boards.js?v=914242d69263"></script>
+<script src="assets/shapes.js?v=914242d69263"></script>
+<script src="assets/sheet.js?v=914242d69263"></script>
+<script src="assets/step.js?v=914242d69263"></script>
+<script src="assets/configure.js?v=914242d69263"></script>
+<script src="assets/demo.js?v=914242d69263"></script>
 <script src="../signoff/assets/people.js"></script>
 <!-- Tickets: signoff/assets/tickets.js (FTEs; the ⋯ menu and the Tickets link above People & access). -->
 <script src="../signoff/assets/tickets.js"></script>
 <!-- Invitations: signoff/assets/invites.js (one card for every GitHub invitation, private repos included). -->
 <script src="../signoff/assets/invites.js"></script>
 <script src="../signoff/assets/sidefoot.js"></script>
-<script src="assets/app.js?v=f901e9c8d5b5"></script>
+<script src="assets/projpeople.js?v=914242d69263"></script>
+<script src="assets/app.js?v=914242d69263"></script>
 <!-- Animated logo: assets/mark.js swaps the sidebar's static mark for the spinning one. -->
-<script src="assets/mark.js?v=f901e9c8d5b5"></script>
+<script src="assets/mark.js?v=914242d69263"></script>
 <!-- The guide, before the suite's demo tour, whose Loom step offers it. -->
-<script src="assets/guide.js?v=f901e9c8d5b5"></script>
+<script src="assets/guide.js?v=914242d69263"></script>
 <!-- Demo tour: signoff/assets/tour.js does nothing outside ?demo, or before the hub starts the tour. -->
 <script src="../signoff/assets/tour.js"></script>
 </body>

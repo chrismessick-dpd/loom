@@ -1538,3 +1538,23 @@ body.has-banner .fb-view { height: calc(100dvh - 56px - 33px); }
 .tag-pill text { font: 600 10px var(--font, sans-serif); fill: var(--text); pointer-events: none; }
 .tag-pill { pointer-events: none; }
 .sys-canvas .tag-pill.dim { opacity: 0.18; transition: opacity 0.2s; }
+
+/* Project people (assets/projpeople.js): Loom's tab in People & access, and people.html. */
+.pp-page { margin: 0; padding: 18px 22px; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font, system-ui, sans-serif); }
+.pp { max-width: 760px; }
+.pp-intro { color: var(--text-2); margin: 0 0 14px; }
+.pp-proj { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; background: var(--bg-elev); }
+.pp-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.pp-head b { font-size: 15px; }
+.pp-repo { color: var(--text-2); font-size: 12px; }
+.pp-sub { color: var(--text-2); font-size: 12px; margin: 2px 0 8px; }
+.pp-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid var(--border); min-height: 30px; }
+.pp-who { font-weight: 600; }
+.pp-tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); }
+/* Invited: dashed, not a color alone */
+.pp-tag.pp-inv { border-style: dashed; color: var(--text); }
+.pp-sp { flex: 1; }
+.pp-add { display: flex; gap: 8px; margin-top: 10px; }
+.pp-add .input { flex: 1; max-width: 260px; }
+.pp-note { color: var(--text-2); font-size: 13px; margin-top: 8px; }
+.pp-note.pp-err { color: var(--text); border-left: 3px solid var(--issue, currentColor); padding-left: 8px; }

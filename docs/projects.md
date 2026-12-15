@@ -75,8 +75,7 @@ access to the old repo is invited to the project repo. The old repos stay until 
   anyone live on Signoff EE's or Loom's roster, any role (clients too, as the suite treats them like
   contractors), or the owner; a stranger who signs in can't. At most 10 projects per non-FTE. The caller and the
   FTEs are invited; a project whose caller can't be invited is deleted again.
-- Who can add people to a project: anyone on it, or only FTEs and its creator. (Not built: Loom has no people
-  panel for projects yet. The Worker invites the creator and the FTEs.)
+- **Decided (Chris, 2026-12-15):** any FTE and the project's creator add and remove people; see *Project people*.
 - Who can delete or rename a project.
 - Whether PL's People & access should show Loom projects as rows.
 
@@ -135,9 +134,32 @@ access to the old repo is invited to the project repo. The old repos stay until 
   repos too (`signoff_pl` `22393c4`), and its Share and People & access leave such a harness alone.
 - **Not yet:**
   - systems and formboards in projects (still `loom_data`, FTE only);
-  - the people panel;
   - folding in the `review-loom-*` shares (a data step: a dry run, then Chris's OK);
-  - a first live move.
+  - a first live move (done 2026-12-15, from the hosted Loom).
+
+## Project people (2026-12-15)
+
+Chris: control a project's access from the people panel; his choices: a Loom tab in the suite's People & access
+sheet, and any FTE and the project's creator may change who is on it.
+
+- **Why the Worker.** On a personal account's repo only the owner can add or remove collaborators, so a person's
+  own sign-in can't. The Worker's `POST /project-people` (`signoff-auth` README) does it as the app:
+  `{ access_token, project: <slug>, action: 'list' | 'add' | 'remove', login }`.
+  - list: anyone on the project (or an FTE) sees its people and pending invitations, each marked owner, FTE, and
+    creator, with `canManage` and `staff`.
+  - add: an FTE or the creator invites a GitHub user (write, the only access a personal account's repo has).
+  - remove: an FTE or the creator takes someone off and cancels a pending invitation. Never the owner; a creator
+    who isn't an FTE can't take an FTE off; a creator taken off can't invite themselves back (they manage only
+    while still on it and on a roster).
+- **The tab** is `assets/projpeople.js` (`LoomPeople.mount`): every customer project with its people, Add person,
+  Remove (Leave on your own row), and Cancel invitation, after a confirm. Loom draws it in its own sheet
+  (`SignoffPeople.register('loom')`); the hub, Signoff EE, ME, FW, and PL frame `people.html` (the tab's `src` in
+  `signoff/assets/people.js`). Staff see it among the suite's tabs from People & access; someone else signed in
+  gets **Project people** in Loom's sidebar, which opens the sheet with only this tab (`open('loom', { only: true })`).
+  Loom offers it only once the hub's `people.js` has the tab.
+- **Which projects.** In Loom, the ones its last sync found; in a framed tab, the `loom-project-*` repos the sign-in
+  can open (`/user/repos`), so an FTE sees a project only after accepting its invitation.
+- **Until the Worker is deployed** the tab says the sign-in service needs updating.
 
 ## Client data
 

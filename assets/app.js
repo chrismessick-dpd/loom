@@ -493,6 +493,7 @@
   }
   let lastShown = null;   // what the main view showed at the last sidebar render (renderSidebar)
   function renderSidebar() {
+    drawProjectPeople();
     renderTools();
     // Systems of systems (Chris, 2026-11-12): the systems placed in no other system sit first in their
     // client project's group, each with the systems it places and the harnesses it uses under it
@@ -2171,11 +2172,23 @@
     const live = !DEMO && R && R.signedIn();
     if (live) R.projects().forEach(p => names.add(p.name));
     const home = live ? R.projectOf(h.id) : null, next = live && h.project ? R.projectFor(h.project) : null;
-    const where = !live ? ''
-      : home ? (next && next.repo !== home.repo ? `Moves into the ${next.name} customer project at the next sync.` : `Kept in the ${home.name} customer project, with everyone on it.`)
-      : next && !R.isShared(h.id) ? `Goes into the ${next.name} customer project at the next sync.`
-      : R.access() === 'contractor' && !R.isShared(h.id) ? 'Kept only in this browser until Project names one of your customer projects (or make one).' : '';
-    const custom = live ? `<div class="f-hint lm-proj">${where ? esc(where) + ' ' : ''}<button class="btn" data-act="new-project">New project…</button></div>` : '';
+    // A harness moves only on purpose (store.js targetOf): Project set after the project existed. One named
+    // before then stays put until Move into it.
+    const early = !!next && (!h.projectAt || (!!next.createdAt && Date.parse(h.projectAt) < Date.parse(next.createdAt) - 5 * 60e3));
+    const synced = live && !!R.homeOf(h.id);
+    const isShared = live && R.isShared(h.id);
+    let where = '', move = false;
+    if (!live) where = '';
+    else if (home) where = next && next.repo !== home.repo ? `Moves into the ${next.name} customer project at the next sync.` : `Kept in the ${home.name} customer project, with everyone on it.`;
+    else if (next && !isShared) {
+      if (synced && early) { where = `There is a ${next.name} customer project, but this harness was labeled before it existed, so it stays where it is.`; move = true; }
+      else where = `Goes into the ${next.name} customer project at the next sync.`;
+    } else if (h.project && !isShared) {
+      // Chris (2026-12-15): typing a name only labels the harness; say so, and point at New project….
+      where = `There is no ${h.project.trim()} customer project yet, so this only labels the harness` +
+        (R.access() === 'contractor' ? ', which stays only in this browser.' : '.') + ' To make the project and move the harness in:';
+    } else if (R.access() === 'contractor' && !isShared) where = 'Kept only in this browser until Project names one of your customer projects (or make one).';
+    const custom = live ? `<div class="f-hint lm-proj">${where ? esc(where) + ' ' : ''}${move ? `<button class="btn" data-act="file-project">Move into ${esc(next.name)}</button> ` : ''}<button class="btn" data-act="new-project">New project…</button></div>` : '';
     // Chris: say what the field does, not how PL matches it.
     const what = 'The client project this harness is for. Once it’s set, the harness shows up in that project in Signoff PL, ready to add to the product.';
     const hint = DEMO ? what
@@ -2732,6 +2745,8 @@
       case 'demo': S.store.hdemo1 = LM.demo.harness(); openHarness('hdemo1'); break;
       case 'pl-start': startFromPl(el.dataset.pl); break;
       case 'new-project': newProject(); break;
+      case 'project-people': if (window.SignoffPeople) window.SignoffPeople.open('loom', { only: true }); break;
+      case 'file-project': { const p = H() && R.projectFor(H().project); if (p) { change(x => { x.project = p.name; x.projectAt = new Date().toISOString(); }); toast(`Goes into ${p.name} at the next sync.`); } break; }
       // The banner's Reset demo: the demo's own storage goes back to just the demo harness, so
       // harnesses made while trying it (the suite tour has one built) go too.
       case 'demo-reset': if (!DEMO) break; S.store = { hdemo1: LM.demo.harness() }; openHarness('hdemo1'); toast('The demo is back as it started.'); break;
@@ -3187,6 +3202,24 @@
     intro: 'Harnesses sync with Loom’s private repository through the GitHub sign-in every Signoff tool in this browser shares.',
     changed: () => { renderSidebar(); if (canSync()) syncNow(true); }
   });
+  // Loom's tab in People & access (assets/projpeople.js): drawn here, not framed, so Loom never frames itself.
+  // Staff get it among the suite's tabs; someone else signed in gets it alone from Project people.
+  // Only once the hub's people.js has a Loom tab (it's loaded live from the hub, pushed apart from Loom).
+  function peopleHasLoom() { return !!(window.SignoffPeople && window.SignoffPeople.tools.some(t => t.id === 'loom')); }
+  if (peopleHasLoom() && window.LoomPeople) {
+    window.SignoffPeople.register('loom', {
+      draw: el => window.LoomPeople.mount(el, {
+        owner: R ? R.config().owner : undefined, demo: DEMO,
+        projects: R ? () => R.projects().map(p => ({ name: p.name, slug: p.slug || p.repo.split('/')[1].slice(R.config().projectPrefix.length), repo: p.repo })) : undefined
+      })
+    });
+  }
+  function drawProjectPeople() {
+    const b = document.getElementById('project-people-link');
+    if (b) b.hidden = DEMO || !R || !R.token() || R.access() === 'fte' || !peopleHasLoom();
+  }
+  drawProjectPeople();
+  window.addEventListener('storage', e => { if (e.key === 'signoff.token' || e.key === 'signoff.login') drawProjectPeople(); });
   // guide: what assets/guide.js needs to set the page up for each of its steps.
   // History's Restore (assets/history.js): an older version of the open harness back as one change, by
   // this person, now, so it syncs like any edit; Undo takes it back.
